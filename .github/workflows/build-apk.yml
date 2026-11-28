@@ -1,0 +1,41 @@
+name: Build Offline HiRes Player APK
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Download dr_libs headers (FLAC/WAV/MP3)
+        run: |
+          mkdir -p core/decoder-native/src/main/cpp/third_party
+          curl -sSL https://raw.githubusercontent.com/mackron/dr_libs/master/dr_flac.h -o core/decoder-native/src/main/cpp/third_party/dr_flac.h
+          curl -sSL https://raw.githubusercontent.com/mackron/dr_libs/master/dr_wav.h -o core/decoder-native/src/main/cpp/third_party/dr_wav.h
+          curl -sSL https://raw.githubusercontent.com/mackron/dr_libs/master/dr_mp3.h -o core/decoder-native/src/main/cpp/third_party/dr_mp3.h
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --stacktrace
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OfflineHiResPlayer-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
