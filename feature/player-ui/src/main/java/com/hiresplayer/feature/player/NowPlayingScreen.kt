@@ -28,9 +28,9 @@ import com.hiresplayer.core.model.AudioTechInfo
 import com.hiresplayer.core.model.Track
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
-import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
-import dev.chrisbanes.haze.rememberHazeState
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeChild
+import dev.chrisbanes.haze.haze
 
 @Composable
 fun NowPlayingScreen(
@@ -44,7 +44,7 @@ fun NowPlayingScreen(
     onNext: () -> Unit,
     onPrevious: () -> Unit
 ) {
-    val hazeState = rememberHazeState()
+    val hazeState = remember { HazeState() }
     var showStatsForNerds by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
 
@@ -65,7 +65,7 @@ fun NowPlayingScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .hazeSource(state = hazeState)
+                .haze(state = hazeState)
         ) {
             AsyncImage(
                 model = track.albumArtUri,
@@ -107,7 +107,7 @@ fun NowPlayingScreen(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .hazeEffect(state = hazeState, style = glassStyle)
+                        .hazeChild(state = hazeState, style = glassStyle)
                         .clickable { showStatsForNerds = !showStatsForNerds }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -151,7 +151,7 @@ fun NowPlayingScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .hazeEffect(state = hazeState, style = glassStyle)
+                        .hazeChild(state = hazeState, style = glassStyle)
                         .padding(14.dp)
                 )
             }
@@ -187,7 +187,7 @@ fun NowPlayingScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(24.dp))
-                    .hazeEffect(state = hazeState, style = glassStyle)
+                    .hazeChild(state = hazeState, style = glassStyle)
                     .padding(20.dp)
             ) {
                 Text(
