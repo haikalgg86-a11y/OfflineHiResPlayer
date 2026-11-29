@@ -89,7 +89,7 @@ fun SearchScreen(
             }
         } else if (results.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Tidak ditemukan hasil untuk "$query"", color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp)
+                Text("Tidak ditemukan hasil untuk: $query", color = Color.White.copy(alpha = 0.5f), fontSize = 14.sp)
             }
         } else {
             LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
