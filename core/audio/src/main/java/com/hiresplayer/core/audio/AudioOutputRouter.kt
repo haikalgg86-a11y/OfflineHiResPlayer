@@ -12,7 +12,6 @@ import com.hiresplayer.core.model.BitPerfectMode
 import com.hiresplayer.core.model.OutputPrecision
 import com.hiresplayer.core.usbdac.UsbDacNativeBridge
 import com.hiresplayer.core.usbdac.UsbDacState
-import kotlin.math.abs
 
 enum class OutputMode {
     USB_DIRECT_DRIVER,
@@ -84,15 +83,35 @@ class AudioOutputRouter(private val context: Context) {
             }
         }
 
+        // Fallback AudioTrack with safe 16-bit fallback if Float or high sample rate is rejected
+        val track = createSafeAudioTrack(sampleRate, channels, settings.outputPrecision)
+            ?: createSafeAudioTrack(sampleRate.coerceAtMost(48000), channels, OutputPrecision.PCM_16_BIT)
+            ?: return false
+
+        track.play()
+        audioTrack = track
+        activeMode = when (settings.bitPerfectMode) {
+            BitPerfectMode.BUILT_IN_AAUDIO_EXCLUSIVE -> OutputMode.AAUDIO_EXCLUSIVE
+            else -> OutputMode.ANDROID_MIXER
+        }
+        return true
+    }
+
+    private fun createSafeAudioTrack(
+        sampleRate: Int,
+        channels: Int,
+        precision: OutputPrecision
+    ): AudioTrack? = runCatching {
         val channelMask = if (channels == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
-        val encoding = if (settings.outputPrecision == OutputPrecision.FLOAT_32_BIT) {
+        val encoding = if (precision == OutputPrecision.FLOAT_32_BIT) {
             AudioFormat.ENCODING_PCM_FLOAT
         } else {
             AudioFormat.ENCODING_PCM_16BIT
         }
 
-        val minBufSize = AudioTrack.getMinBufferSize(sampleRate, channelMask, encoding)
-            .coerceAtLeast(8192)
+        val minBuf = AudioTrack.getMinBufferSize(sampleRate, channelMask, encoding)
+        if (minBuf <= 0) return null
+        val bufSize = maxOf(minBuf * 2, 16384)
 
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -105,31 +124,26 @@ class AudioOutputRouter(private val context: Context) {
             .setEncoding(encoding)
             .build()
 
+        activePrecision = precision
+
         val track = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             AudioTrack.Builder()
                 .setAudioAttributes(attrs)
                 .setAudioFormat(format)
-                .setBufferSizeInBytes(maxOf(minBufSize * 2, 16384))
+                .setBufferSizeInBytes(bufSize)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
         } else {
-            AudioTrack(
-                attrs,
-                format,
-                maxOf(minBufSize * 2, 16384),
-                AudioTrack.MODE_STREAM,
-                AudioManager.AUDIO_SESSION_ID_GENERATE
-            )
+            AudioTrack(attrs, format, bufSize, AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE)
         }
 
-        track.play()
-        audioTrack = track
-        activeMode = when (settings.bitPerfectMode) {
-            BitPerfectMode.BUILT_IN_AAUDIO_EXCLUSIVE -> OutputMode.AAUDIO_EXCLUSIVE
-            else -> OutputMode.ANDROID_MIXER
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            track.release()
+            null
+        } else {
+            track
         }
-        return true
-    }
+    }.getOrNull()
 
     fun writePcmInt32(pcm: IntArray, sampleCount: Int) {
         if ((activeMode == OutputMode.USB_DIRECT_DRIVER || activeMode == OutputMode.USB_ANDROID_NATIVE) &&
@@ -181,7 +195,7 @@ class AudioOutputRouter(private val context: Context) {
         }
         val count = (sampleCount / 4).coerceAtLeast(1)
         val rms = kotlin.math.sqrt(sumSq / count).toFloat().coerceAtLeast(0.001f)
-        val targetRms = 0.18f // ~ -14.9 dBFS
+        val targetRms = 0.18f
         val gain = (targetRms / rms).coerceIn(0.35f, 2.2f)
         lastMeasuredGainDb = (20.0 * kotlin.math.log10(gain.toDouble())).toFloat()
         return gain
@@ -256,9 +270,11 @@ class AudioOutputRouter(private val context: Context) {
         ) {
             UsbDacNativeBridge.nativeFlush(usbSessionHandle)
         } else {
-            audioTrack?.pause()
-            audioTrack?.flush()
-            audioTrack?.play()
+            runCatching {
+                audioTrack?.pause()
+                audioTrack?.flush()
+                audioTrack?.play()
+            }
         }
     }
 

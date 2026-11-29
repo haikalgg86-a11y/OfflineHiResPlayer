@@ -12,7 +12,13 @@ data class Track(
     val fileSizeBytes: Long,
     val contentUri: Uri,
     val albumArtUri: Uri
-)
+) {
+    val formatTag: String
+        get() = filePath.substringAfterLast('.', "PCM").uppercase()
+
+    val folderName: String
+        get() = filePath.substringBeforeLast('/').substringAfterLast('/').ifBlank { "Internal Storage" }
+}
 
 data class UserPlaylist(
     val id: String,
@@ -76,7 +82,7 @@ data class DspPipelineInfo(
     val pcmFormat: String = "32-bit Float",
     val sampleRate: String = "48.0 kHz",
     val gain: String = "0.0 dB",
-    val measured: String = "-14.0 LUFS (Off)",
+    val measured: String = "Off",
     val eqPreset: String = "Flat (Bypass)",
     val stereoExpand: String = "Off",
     val buffers: String = "4 x 2048 frames",

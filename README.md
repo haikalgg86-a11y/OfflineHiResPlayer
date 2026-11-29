@@ -1,8 +1,7 @@
-# OfflineHiResPlayer v2
+# OfflineHiResPlayer v3
 
-Universal offline Hi-Res Android music player (Android 5.0 API 21 – Android 16+) inspired by BitChord.
-Features:
-- Home, Library (Songs/Albums/Artists/Playlists), Search, and Settings
-- Native C++20 UAC 1.0 / UAC 2.0 Bit-Perfect USB DAC engine + 4 Bit-Perfect Output modes
-- Output Precision (16-bit PCM / 32-bit Float) & Loudness Normalization
-- Now Playing with Haze frosted glass, 3-dot menu (Add to Playlist, Open Album, Open Artist, Song Info, Sleep Timer), Audio Output & 5-stage Audio Pipeline inspector, Up Next Queue, and synced `.lrc` lyrics.
+Universal offline Hi-Res Android music player (Android 5.0 API 21 – Android 16+) inspired by USB Audio Player PRO (UAPP) & BitChord.
+- Fixed Media3 SimpleBasePlayer commands + Binder URI resolution + Scoped Storage FD native decoder
+- Custom Hi-Res DAC Waveform app logo
+- Home (Live DAC Status Banner, Albums, Quick Picks, Artists), Library (Songs, Albums, Artists, Folders, Playlists), Search, Settings (Output Precision, Prefer USB DAC, 4 Bit-Perfect Modes, Loudness Normalization)
+- Now Playing with BitChord frosted glass, UAPP signal path badge, 3-dot menu, Audio Output + Volume Slider + 5-Stage Audio Pipeline, Up Next Queue, and synced `.lrc` lyrics.

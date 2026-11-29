@@ -6,7 +6,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,7 +47,7 @@ fun AudioOutputSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF111111),
+        containerColor = Color(0xFF0E1014),
         contentColor = Color.White
     ) {
         Column(
@@ -60,12 +60,12 @@ fun AudioOutputSheet(
         ) {
             Text("Audio Output", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
 
-            // User Phone & Connected Output Card + Cast
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFF1B1B1B))
+                    .background(Color(0xFF171B22))
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -97,12 +97,12 @@ fun AudioOutputSheet(
                 }
             }
 
-            // Katup Volume Slider
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFF1B1B1B))
+                    .background(Color(0xFF171B22))
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(16.dp))
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Row(
@@ -132,7 +132,6 @@ fun AudioOutputSheet(
                 }
             }
 
-            // Audio Pipeline (5 Sections)
             Text("AUDIO PIPELINE", color = Color(0xFF4ADE80), fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
 
             PipelineSection("1. TRACK INFO") {
@@ -193,7 +192,8 @@ private fun PipelineSection(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF181818))
+            .background(Color(0xFF151920))
+            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(14.dp))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {

@@ -56,7 +56,7 @@ class LocalLibraryScanner(private val context: Context) {
 
                 val id = cursor.getLong(idCol)
                 val albumId = cursor.getLong(albumIdCol)
-                val size = cursor.getLong(sizeCol).takeIf { it > 0 } ?: File(path).length()
+                val size = cursor.getLong(sizeCol).takeIf { it > 0 } ?: runCatching { File(path).length() }.getOrDefault(0L)
 
                 tracks += Track(
                     id = id,

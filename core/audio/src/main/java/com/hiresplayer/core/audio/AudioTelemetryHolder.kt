@@ -9,14 +9,21 @@ object AudioTelemetryHolder {
     private val _pipelineInfo = MutableStateFlow(AudioPipelineInfo())
     val pipelineInfo: StateFlow<AudioPipelineInfo> = _pipelineInfo.asStateFlow()
 
-    private val _sleepTimerRemainingMs = MutableStateFlow<Long?>(null)
-    val sleepTimerRemainingMs: StateFlow<Long?> = _sleepTimerRemainingMs.asStateFlow()
+    private val _positionMs = MutableStateFlow(0L)
+    val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
+
+    private val _playbackError = MutableStateFlow<String?>(null)
+    val playbackError: StateFlow<String?> = _playbackError.asStateFlow()
 
     fun update(info: AudioPipelineInfo) {
         _pipelineInfo.value = info
     }
 
-    fun updateSleepTimer(remainingMs: Long?) {
-        _sleepTimerRemainingMs.value = remainingMs
+    fun updatePosition(ms: Long) {
+        _positionMs.value = ms
+    }
+
+    fun reportError(message: String?) {
+        _playbackError.value = message
     }
 }

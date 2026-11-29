@@ -7,11 +7,13 @@
 #include "third_party/dr_mp3.h"
 
 #include <jni.h>
+#include <cstdio>
 #include <cctype>
 #include <cstdint>
 #include <cstring>
 #include <string>
 #include <vector>
+#include <unistd.h>
 
 namespace {
 
@@ -19,6 +21,7 @@ enum class CodecType { NONE, FLAC, WAV, MP3 };
 
 struct DecoderHandle {
     CodecType type = CodecType::NONE;
+    FILE* ownedFile = nullptr;
     drflac* flac = nullptr;
     drwav wav{};
     drmp3 mp3{};
@@ -31,8 +34,44 @@ struct DecoderHandle {
         if (type == CodecType::FLAC && flac) drflac_close(flac);
         else if (type == CodecType::WAV) drwav_uninit(&wav);
         else if (type == CodecType::MP3) drmp3_uninit(&mp3);
+        if (ownedFile) {
+            std::fclose(ownedFile);
+            ownedFile = nullptr;
+        }
     }
 };
+
+// Custom FILE* callbacks for Scoped Storage FD support (Android 5..16)
+size_t onFileRead(void* pUserData, void* pBufferOut, size_t bytesToRead) {
+    auto* fp = static_cast<FILE*>(pUserData);
+    return fp ? std::fread(pBufferOut, 1, bytesToRead, fp) : 0;
+}
+
+drflac_bool32 onFlacSeek(void* pUserData, int offset, drflac_seek_origin origin) {
+    auto* fp = static_cast<FILE*>(pUserData);
+    if (!fp) return DRFLAC_FALSE;
+    int whence = (origin == drflac_seek_origin_start) ? SEEK_SET : SEEK_CUR;
+    return (fseeko(fp, offset, whence) == 0) ? DRFLAC_TRUE : DRFLAC_FALSE;
+}
+
+drwav_bool32 onWavSeek(void* pUserData, int offset, drwav_seek_origin origin) {
+    auto* fp = static_cast<FILE*>(pUserData);
+    if (!fp) return DRWAV_FALSE;
+    int whence = (origin == drwav_seek_origin_start) ? SEEK_SET : SEEK_CUR;
+    return (fseeko(fp, offset, whence) == 0) ? DRWAV_TRUE : DRWAV_FALSE;
+}
+
+drmp3_bool32 onMp3Seek(void* pUserData, int offset, drmp3_seek_origin origin) {
+    auto* fp = static_cast<FILE*>(pUserData);
+    if (!fp) return DRMP3_FALSE;
+    int whence = (origin == drmp3_seek_origin_start) ? SEEK_SET : SEEK_CUR;
+    return (fseeko(fp, offset, whence) == 0) ? DRMP3_TRUE : DRMP3_FALSE;
+}
+
+std::string toLowerStr(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
 
 bool endsWithIgnoreCase(const std::string& path, const char* ext) {
     size_t extLen = std::strlen(ext);
@@ -48,12 +87,66 @@ bool endsWithIgnoreCase(const std::string& path, const char* ext) {
 
 extern "C" {
 
+// Primary opener using Android ContentResolver ParcelFileDescriptor (100% Scoped Storage safe)
+JNIEXPORT jlong JNICALL
+Java_com_hiresplayer_core_decoder_OfflineDecoderBridge_nativeOpenFd(
+    JNIEnv* env, jobject, jint fd, jstring jExt
+) {
+    if (fd < 0) return 0L;
+    const char* cExt = env->GetStringUTFChars(jExt, nullptr);
+    std::string ext = toLowerStr(cExt ? std::string(cExt) : "");
+    env->ReleaseStringUTFChars(jExt, cExt);
+
+    FILE* fp = fdopen(fd, "rb");
+    if (!fp) {
+        close(fd);
+        return 0L;
+    }
+
+    auto* h = new DecoderHandle();
+    h->ownedFile = fp;
+
+    if (ext == "flac") {
+        h->flac = drflac_open(onFileRead, onFlacSeek, fp, nullptr);
+        if (h->flac) {
+            h->type = CodecType::FLAC;
+            h->sampleRate = h->flac->sampleRate;
+            h->channels = h->flac->channels;
+            h->bitDepth = h->flac->bitsPerSample;
+            h->totalFrames = h->flac->totalPCMFrameCount;
+            return reinterpret_cast<jlong>(h);
+        }
+    } else if (ext == "wav") {
+        if (drwav_init(&h->wav, onFileRead, onWavSeek, fp, nullptr)) {
+            h->type = CodecType::WAV;
+            h->sampleRate = h->wav.sampleRate;
+            h->channels = h->wav.channels;
+            h->bitDepth = h->wav.bitsPerSample;
+            h->totalFrames = h->wav.totalPCMFrameCount;
+            return reinterpret_cast<jlong>(h);
+        }
+    } else if (ext == "mp3") {
+        if (drmp3_init(&h->mp3, onFileRead, onMp3Seek, fp, nullptr)) {
+            h->type = CodecType::MP3;
+            h->sampleRate = h->mp3.sampleRate;
+            h->channels = h->mp3.channels;
+            h->bitDepth = 16;
+            h->totalFrames = drmp3_get_pcm_frame_count(&h->mp3);
+            return reinterpret_cast<jlong>(h);
+        }
+    }
+
+    delete h; // also closes fp/fd
+    return 0L;
+}
+
+// Fallback opener using direct file path
 JNIEXPORT jlong JNICALL
 Java_com_hiresplayer_core_decoder_OfflineDecoderBridge_nativeOpen(
     JNIEnv* env, jobject, jstring jPath
 ) {
     const char* cPath = env->GetStringUTFChars(jPath, nullptr);
-    std::string path(cPath);
+    std::string path(cPath ? cPath : "");
     env->ReleaseStringUTFChars(jPath, cPath);
 
     auto* h = new DecoderHandle();

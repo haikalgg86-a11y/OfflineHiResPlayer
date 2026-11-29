@@ -1,6 +1,7 @@
 package com.hiresplayer.core.audio
 
 import android.content.Context
+import android.net.Uri
 import android.os.Looper
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -20,13 +21,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 @UnstableApi
 class HiResOfflinePlayer(
-    context: Context,
+    private val appContext: Context,
     looper: Looper,
     private val usbManager: UsbConnectionManager
 ) : SimpleBasePlayer(looper) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val router = AudioOutputRouter(context)
+    private val router = AudioOutputRouter(appContext)
     private val isPlayingFlag = AtomicBoolean(false)
 
     private var decodeJob: Job? = null
@@ -42,7 +43,7 @@ class HiResOfflinePlayer(
     private var currentBitDepth = 16
 
     init {
-        SettingsRepository.init(context)
+        SettingsRepository.init(appContext)
 
         scope.launch {
             combine(usbManager.state, SettingsRepository.settings) { dac, settings ->
@@ -51,6 +52,8 @@ class HiResOfflinePlayer(
                 if (decoderHandle != 0L) {
                     router.open(dacState, settings, currentSampleRate, currentChannels, currentBitDepth)
                     publishPipelineTelemetry(dacState, settings)
+                } else {
+                    publishIdleTelemetry(dacState)
                 }
             }
         }
@@ -60,20 +63,24 @@ class HiResOfflinePlayer(
         val commands = Player.Commands.Builder()
             .addAll(
                 COMMAND_PLAY_PAUSE,
+                COMMAND_PREPARE,
+                COMMAND_STOP,
+                COMMAND_SET_MEDIA_ITEM,
+                COMMAND_CHANGE_MEDIA_ITEMS,
                 COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
                 COMMAND_SEEK_TO_MEDIA_ITEM,
                 COMMAND_SEEK_TO_NEXT,
                 COMMAND_SEEK_TO_PREVIOUS,
-                COMMAND_SET_MEDIA_ITEM,
                 COMMAND_GET_CURRENT_MEDIA_ITEM,
-                COMMAND_GET_METADATA
+                COMMAND_GET_METADATA,
+                COMMAND_GET_TIMELINE
             )
             .build()
 
         val items = currentItems.mapIndexed { idx, item ->
             MediaItemData.Builder(idx)
                 .setMediaItem(item)
-                .setDurationUs(durationMs * 1000L)
+                .setDurationUs(if (idx == currentIndex && durationMs > 0) durationMs * 1000L else androidx.media3.common.C.TIME_UNSET)
                 .build()
         }
 
@@ -82,9 +89,25 @@ class HiResOfflinePlayer(
             .setPlayWhenReady(isPlayingFlag.get(), PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
             .setPlaybackState(if (currentItems.isEmpty()) STATE_IDLE else STATE_READY)
             .setPlaylist(items)
-            .setCurrentMediaItemIndex(currentIndex)
+            .setCurrentMediaItemIndex(if (currentItems.isEmpty()) 0 else currentIndex)
             .setContentPositionMs(positionMs)
             .build()
+    }
+
+    override fun handlePrepare(): ListenableFuture<*> {
+        if (decoderHandle == 0L && currentIndex in currentItems.indices) {
+            loadMediaItem(currentItems[currentIndex])
+        }
+        invalidateState()
+        return Futures.immediateVoidFuture()
+    }
+
+    override fun handleStop(): ListenableFuture<*> {
+        isPlayingFlag.set(false)
+        stopDecodeLoop()
+        router.flush()
+        invalidateState()
+        return Futures.immediateVoidFuture()
     }
 
     override fun handleSetMediaItems(
@@ -93,10 +116,10 @@ class HiResOfflinePlayer(
         startPositionMs: Long
     ): ListenableFuture<*> {
         currentItems = mediaItems.toList()
-        currentIndex = startIndex.coerceIn(0, maxOf(0, currentItems.lastIndex))
-        val path = currentItems.getOrNull(currentIndex)?.localConfiguration?.uri?.path
-        if (path != null) {
-            loadTrack(path)
+        currentIndex = if (currentItems.isEmpty()) 0 else startIndex.coerceIn(0, currentItems.lastIndex)
+        if (currentIndex in currentItems.indices) {
+            loadMediaItem(currentItems[currentIndex])
+            if (isPlayingFlag.get()) startDecodeLoop()
         }
         invalidateState()
         return Futures.immediateVoidFuture()
@@ -104,7 +127,14 @@ class HiResOfflinePlayer(
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         isPlayingFlag.set(playWhenReady)
-        if (playWhenReady) startDecodeLoop() else stopDecodeLoop()
+        if (playWhenReady) {
+            if (decoderHandle == 0L && currentIndex in currentItems.indices) {
+                loadMediaItem(currentItems[currentIndex])
+            }
+            startDecodeLoop()
+        } else {
+            stopDecodeLoop()
+        }
         invalidateState()
         return Futures.immediateVoidFuture()
     }
@@ -112,39 +142,99 @@ class HiResOfflinePlayer(
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
         if (mediaItemIndex != currentIndex && mediaItemIndex in currentItems.indices) {
             currentIndex = mediaItemIndex
-            val path = currentItems[currentIndex].localConfiguration?.uri?.path
-            if (path != null) {
-                loadTrack(path)
-                if (isPlayingFlag.get()) startDecodeLoop()
-            }
+            loadMediaItem(currentItems[currentIndex])
+            if (isPlayingFlag.get()) startDecodeLoop()
         } else if (decoderHandle != 0L) {
-            OfflineDecoderBridge.nativeSeekMs(decoderHandle, positionMs)
+            val clamped = positionMs.coerceIn(0L, durationMs.coerceAtLeast(0L))
+            OfflineDecoderBridge.nativeSeekMs(decoderHandle, clamped)
             router.flush()
-            this.positionMs = positionMs
+            this.positionMs = clamped
+            AudioTelemetryHolder.updatePosition(clamped)
         }
         invalidateState()
         return Futures.immediateVoidFuture()
     }
 
-    private fun loadTrack(path: String) {
+    private fun loadMediaItem(item: MediaItem) {
         stopDecodeLoop()
-        if (decoderHandle != 0L) OfflineDecoderBridge.nativeClose(decoderHandle)
-
-        currentTrackPath = path
-        decoderHandle = OfflineDecoderBridge.nativeOpen(path)
         if (decoderHandle != 0L) {
-            val meta = OfflineDecoderBridge.nativeGetMetadata(decoderHandle)
-            currentSampleRate = meta[0].toInt().coerceAtLeast(8000)
-            currentChannels = meta[1].toInt().coerceAtLeast(1)
-            currentBitDepth = meta[2].toInt().coerceAtLeast(16)
-            durationMs = meta[3]
-            positionMs = 0L
-
-            val dacState = usbManager.state.value
-            val settings = SettingsRepository.settings.value
-            router.open(dacState, settings, currentSampleRate, currentChannels, currentBitDepth)
-            publishPipelineTelemetry(dacState, settings)
+            OfflineDecoderBridge.nativeClose(decoderHandle)
+            decoderHandle = 0L
         }
+
+        val extras = item.mediaMetadata.extras
+        val filePath = extras?.getString("file_path") ?: item.localConfiguration?.uri?.path
+        val contentUriStr = extras?.getString("content_uri")
+        val contentUri = when {
+            !contentUriStr.isNullOrBlank() -> Uri.parse(contentUriStr)
+            item.localConfiguration?.uri != null -> item.localConfiguration?.uri
+            else -> null
+        }
+
+        currentTrackPath = filePath ?: contentUri?.toString() ?: ""
+        val ext = (filePath ?: contentUri?.lastPathSegment ?: "flac")
+            .substringAfterLast('.', "flac")
+            .lowercase()
+
+        // 1. Try Scoped Storage ContentResolver ParcelFileDescriptor first (universal API 21..36)
+        var handle = 0L
+        if (contentUri != null && contentUri.scheme == "content") {
+            runCatching {
+                appContext.contentResolver.openFileDescriptor(contentUri, "r")?.use { pfd ->
+                    handle = OfflineDecoderBridge.nativeOpenFd(pfd.detachFd(), ext)
+                }
+            }
+        }
+
+        // 2. Fallback to direct file path
+        if (handle == 0L && !filePath.isNullOrBlank()) {
+            handle = OfflineDecoderBridge.nativeOpen(filePath)
+        }
+
+        if (handle == 0L) {
+            AudioTelemetryHolder.reportError("Gagal membuka file audio ($ext). Pastikan izin storage aktif.")
+            return
+        }
+
+        AudioTelemetryHolder.reportError(null)
+        decoderHandle = handle
+
+        val meta = OfflineDecoderBridge.nativeGetMetadata(decoderHandle)
+        currentSampleRate = meta[0].toInt().coerceAtLeast(8000)
+        currentChannels = meta[1].toInt().coerceAtLeast(1)
+        currentBitDepth = meta[2].toInt().coerceAtLeast(16)
+        durationMs = meta[3]
+        positionMs = 0L
+        AudioTelemetryHolder.updatePosition(0L)
+
+        val dacState = usbManager.state.value
+        val settings = SettingsRepository.settings.value
+        val opened = router.open(dacState, settings, currentSampleRate, currentChannels, currentBitDepth)
+        if (!opened) {
+            AudioTelemetryHolder.reportError("Gagal membuka output audio untuk ${currentSampleRate}Hz.")
+        }
+        publishPipelineTelemetry(dacState, settings)
+    }
+
+    private fun publishIdleTelemetry(dacState: UsbDacState) {
+        val sysSnap = router.inspectSystemOutput(dacState)
+        val isUsb = dacState is UsbDacState.Ready
+        AudioTelemetryHolder.update(
+            AudioPipelineInfo(
+                outputDevice = OutputDevicePipelineInfo(
+                    deviceName = if (isUsb) (dacState as UsbDacState.Ready).deviceName else sysSnap.deviceName,
+                    route = if (isUsb) "USB Host Audio (Ready)" else sysSnap.route,
+                    transport = sysSnap.transport,
+                    direct = if (isUsb) "Ready" else "No",
+                    audioTrack = "Idle",
+                    system = if (isUsb) "Bypass Ready" else "Android Mixer",
+                    bluetooth = sysSnap.bluetoothStatus,
+                    codec = sysSnap.codec
+                ),
+                shortBadge = if (isUsb) "USB DAC Ready" else "Standby",
+                isUsbActive = isUsb
+            )
+        )
     }
 
     private fun publishPipelineTelemetry(dacState: UsbDacState, settings: AudioSettings) {
@@ -230,19 +320,19 @@ class HiResOfflinePlayer(
             val channels = currentChannels.coerceAtLeast(1)
             val framesPerChunk = 2048
             val pcmBuffer = IntArray(framesPerChunk * channels)
+            var lastUiPush = 0L
 
             while (isActive && isPlayingFlag.get()) {
-                val framesRead = OfflineDecoderBridge.nativeReadPcmInt32(decoderHandle, pcmBuffer, framesPerChunk)
+                val handle = decoderHandle
+                if (handle == 0L) break
+
+                val framesRead = OfflineDecoderBridge.nativeReadPcmInt32(handle, pcmBuffer, framesPerChunk)
                 if (framesRead <= 0) {
-                    // Auto advance to next track
                     if (currentIndex + 1 < currentItems.size) {
                         currentIndex += 1
-                        val nextPath = currentItems[currentIndex].localConfiguration?.uri?.path
-                        if (nextPath != null) {
-                            loadTrack(nextPath)
-                            withContext(Dispatchers.Main) { invalidateState() }
-                            continue
-                        }
+                        loadMediaItem(currentItems[currentIndex])
+                        withContext(Dispatchers.Main) { invalidateState() }
+                        continue
                     }
                     isPlayingFlag.set(false)
                     withContext(Dispatchers.Main) { invalidateState() }
@@ -250,6 +340,12 @@ class HiResOfflinePlayer(
                 }
                 router.writePcmInt32(pcmBuffer, framesRead * channels)
                 positionMs += (framesRead * 1000L) / sampleRate
+
+                val now = System.currentTimeMillis()
+                if (now - lastUiPush >= 200L) {
+                    AudioTelemetryHolder.updatePosition(positionMs)
+                    lastUiPush = now
+                }
             }
         }
     }

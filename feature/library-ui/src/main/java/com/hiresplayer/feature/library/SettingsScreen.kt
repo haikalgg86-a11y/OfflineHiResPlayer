@@ -1,6 +1,7 @@
 package com.hiresplayer.feature.library
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,7 +33,7 @@ fun SettingsScreen(
         containerColor = Color.Black,
         topBar = {
             TopAppBar(
-                title = { Text("Settings", color = Color.White, fontWeight = FontWeight.Bold) },
+                title = { Text("Audio Settings", color = Color.White, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.Rounded.ArrowBack, "Back", tint = Color.White)
@@ -49,16 +51,13 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             contentPadding = PaddingValues(vertical = 12.dp)
         ) {
-            // 1. Output Precision
             item {
                 SettingsCard(title = "Output Precision") {
                     OutputPrecision.entries.forEach { precision ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    onUpdateSettings { it.copy(outputPrecision = precision) }
-                                }
+                                .clickable { onUpdateSettings { it.copy(outputPrecision = precision) } }
                                 .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -74,7 +73,6 @@ fun SettingsScreen(
                 }
             }
 
-            // 2. Prefer USB DAC & Bit Perfect Output (4 options)
             item {
                 SettingsCard(title = "USB DAC & Bit-Perfect Output") {
                     Row(
@@ -94,20 +92,19 @@ fun SettingsScreen(
                         }
                         Switch(
                             checked = settings.preferUsbDac,
-                            onCheckedChange = { enabled ->
-                                onUpdateSettings { it.copy(preferUsbDac = enabled) }
-                            },
+                            onCheckedChange = { enabled -> onUpdateSettings { it.copy(preferUsbDac = enabled) } },
                             colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = Color(0xFF4ADE80))
                         )
                     }
 
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.1f), modifier = Modifier.padding(vertical = 10.dp))
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f), modifier = Modifier.padding(vertical = 10.dp))
 
                     Text(
-                        text = "Bit-Perfect Output Mode",
+                        text = "BIT-PERFECT OUTPUT MODE",
                         color = Color(0xFF4ADE80),
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
                         modifier = Modifier.padding(bottom = 6.dp)
                     )
 
@@ -115,9 +112,7 @@ fun SettingsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    onUpdateSettings { it.copy(bitPerfectMode = mode) }
-                                }
+                                .clickable { onUpdateSettings { it.copy(bitPerfectMode = mode) } }
                                 .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.Top
                         ) {
@@ -142,7 +137,6 @@ fun SettingsScreen(
                 }
             }
 
-            // 3. Loudness Normalization
             item {
                 SettingsCard(title = "DSP & Loudness") {
                     Row(
@@ -162,9 +156,7 @@ fun SettingsScreen(
                         }
                         Switch(
                             checked = settings.loudnessNormalization,
-                            onCheckedChange = { enabled ->
-                                onUpdateSettings { it.copy(loudnessNormalization = enabled) }
-                            },
+                            onCheckedChange = { enabled -> onUpdateSettings { it.copy(loudnessNormalization = enabled) } },
                             colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = Color(0xFF4ADE80))
                         )
                     }
@@ -183,7 +175,8 @@ private fun SettingsCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xFF121212))
+            .background(Color(0xFF111419))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(18.dp))
             .padding(16.dp)
     ) {
         Text(

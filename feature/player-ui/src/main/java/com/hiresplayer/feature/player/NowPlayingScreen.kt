@@ -1,6 +1,7 @@
 package com.hiresplayer.feature.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,6 +42,7 @@ fun NowPlayingScreen(
     queue: List<Track>,
     currentIndex: Int,
     pipeline: AudioPipelineInfo,
+    playbackError: String?,
     lyrics: List<LyricLine>,
     playlists: List<UserPlaylist>,
     sleepTimerMinutesLeft: Int?,
@@ -68,9 +71,9 @@ fun NowPlayingScreen(
 
     val glassStyle = remember {
         HazeStyle(
-            backgroundColor = Color(0xFF0A0A0A),
-            tint = HazeTint(Color.Black.copy(alpha = 0.45f)),
-            blurRadius = 24.dp,
+            backgroundColor = Color(0xFF0A0C10),
+            tint = HazeTint(Color.Black.copy(alpha = 0.48f)),
+            blurRadius = 26.dp,
             noiseFactor = 0.08f
         )
     }
@@ -80,7 +83,7 @@ fun NowPlayingScreen(
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        // Layer 1: Blurred Album Art Background (Haze 1.1.1 API)
+        // Layer 1: BitChord-inspired Ambient Blurred Album Art
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -92,7 +95,7 @@ fun NowPlayingScreen(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .blur(48.dp)
+                    .blur(56.dp)
             )
             Box(
                 modifier = Modifier
@@ -100,8 +103,8 @@ fun NowPlayingScreen(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color.Black.copy(alpha = 0.55f),
-                                Color.Black.copy(alpha = 0.78f),
+                                Color.Black.copy(alpha = 0.45f),
+                                Color(0xFF050A08).copy(alpha = 0.72f),
                                 Color.Black.copy(alpha = 0.96f)
                             )
                         )
@@ -115,24 +118,29 @@ fun NowPlayingScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 12.dp),
+                .padding(horizontal = 22.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top Bar: Back + Output Badge + Lyrics + 3-dots menu
+            // Top Bar: Back + UAPP Signal Path Pill + 3-dots menu
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.Rounded.ArrowBack, "Back", tint = Color.White)
+                    Icon(Icons.Rounded.KeyboardArrowDown, "Back", tint = Color.White, modifier = Modifier.size(30.dp))
                 }
 
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
                         .hazeChild(state = hazeState, style = glassStyle)
+                        .border(
+                            1.dp,
+                            if (pipeline.isUsbActive) Color(0xFF4ADE80).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f),
+                            RoundedCornerShape(50)
+                        )
                         .clickable { showAudioOutputSheet = true }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -140,15 +148,16 @@ fun NowPlayingScreen(
                     Icon(
                         imageVector = if (pipeline.isUsbActive) Icons.Rounded.Usb else Icons.Rounded.GraphicEq,
                         contentDescription = null,
-                        tint = if (pipeline.isUsbActive) Color(0xFF4ADE80) else Color.White.copy(alpha = 0.75f),
-                        modifier = Modifier.size(15.dp)
+                        tint = if (pipeline.isUsbActive) Color(0xFF4ADE80) else Color(0xFF38BDF8),
+                        modifier = Modifier.size(14.dp)
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = pipeline.shortBadge,
+                        text = "${pipeline.shortBadge} • ${if (pipeline.isUsbActive) "DIRECT" else "MIXER"}",
                         color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
                     )
                 }
 
@@ -159,39 +168,27 @@ fun NowPlayingScreen(
                     DropdownMenu(
                         expanded = showMoreMenu,
                         onDismissRequest = { showMoreMenu = false },
-                        containerColor = Color(0xFF1A1A1A)
+                        containerColor = Color(0xFF171A21)
                     ) {
                         DropdownMenuItem(
                             text = { Text("Add to Playlist", color = Color.White) },
                             leadingIcon = { Icon(Icons.Rounded.PlaylistAdd, null, tint = Color.White) },
-                            onClick = {
-                                showMoreMenu = false
-                                showPlaylistDialog = true
-                            }
+                            onClick = { showMoreMenu = false; showPlaylistDialog = true }
                         )
                         DropdownMenuItem(
                             text = { Text("Open Album", color = Color.White) },
                             leadingIcon = { Icon(Icons.Rounded.Album, null, tint = Color.White) },
-                            onClick = {
-                                showMoreMenu = false
-                                onOpenAlbum(track.album)
-                            }
+                            onClick = { showMoreMenu = false; onOpenAlbum(track.album) }
                         )
                         DropdownMenuItem(
                             text = { Text("Open Artist", color = Color.White) },
                             leadingIcon = { Icon(Icons.Rounded.Person, null, tint = Color.White) },
-                            onClick = {
-                                showMoreMenu = false
-                                onOpenArtist(track.artist)
-                            }
+                            onClick = { showMoreMenu = false; onOpenArtist(track.artist) }
                         )
                         DropdownMenuItem(
                             text = { Text("Song Info", color = Color.White) },
                             leadingIcon = { Icon(Icons.Rounded.Info, null, tint = Color.White) },
-                            onClick = {
-                                showMoreMenu = false
-                                showSongInfoDialog = true
-                            }
+                            onClick = { showMoreMenu = false; showSongInfoDialog = true }
                         )
                         DropdownMenuItem(
                             text = {
@@ -199,13 +196,23 @@ fun NowPlayingScreen(
                                 Text("Sleep Timer$suffix", color = Color.White)
                             },
                             leadingIcon = { Icon(Icons.Rounded.Timer, null, tint = Color.White) },
-                            onClick = {
-                                showMoreMenu = false
-                                showSleepTimerDialog = true
-                            }
+                            onClick = { showMoreMenu = false; showSleepTimerDialog = true }
                         )
                     }
                 }
+            }
+
+            if (playbackError != null) {
+                Text(
+                    text = playbackError,
+                    color = Color(0xFFF87171),
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF2D1215))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                )
             }
 
             // Cover Album / Synced Lyrics Slot
@@ -213,7 +220,7 @@ fun NowPlayingScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(vertical = 12.dp),
+                    .padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
                 if (showLyrics) {
@@ -230,7 +237,8 @@ fun NowPlayingScreen(
                         modifier = Modifier
                             .fillMaxWidth(0.90f)
                             .aspectRatio(1f)
-                            .clip(RoundedCornerShape(22.dp))
+                            .clip(RoundedCornerShape(24.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
                             .clickable { showLyrics = true }
                     )
                 }
@@ -240,9 +248,10 @@ fun NowPlayingScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(26.dp))
                     .hazeChild(state = hazeState, style = glassStyle)
-                    .padding(horizontal = 20.dp, vertical = 18.dp)
+                    .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(26.dp))
+                    .padding(horizontal = 20.dp, vertical = 16.dp)
             ) {
                 Text(
                     text = track.title,
@@ -255,7 +264,7 @@ fun NowPlayingScreen(
                 Text(
                     text = "${track.artist} • ${track.album}",
                     color = Color.White.copy(alpha = 0.65f),
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -271,8 +280,8 @@ fun NowPlayingScreen(
                     onValueChange = { fraction -> onSeek((fraction * track.durationMs).toLong()) },
                     colors = SliderDefaults.colors(
                         thumbColor = Color.White,
-                        activeTrackColor = Color.White,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.25f)
+                        activeTrackColor = Color(0xFF4ADE80),
+                        inactiveTrackColor = Color.White.copy(alpha = 0.22f)
                     )
                 )
 
@@ -280,11 +289,11 @@ fun NowPlayingScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(formatTime(positionMs), color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
-                    Text(formatTime(track.durationMs), color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
+                    Text(formatTime(positionMs), color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                    Text(formatTime(track.durationMs), color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                 }
 
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
 
                 // Prev - Pause/Play - Next
                 Row(
@@ -317,9 +326,9 @@ fun NowPlayingScreen(
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
 
-                // Bottom Bar: Lyrics | Headphone (Audio Output & Pipeline) | Queue (Antrean)
+                // Bottom Utility Bar: Lyrics | Headphone (Audio Output) | Queue (Antrean)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,
@@ -353,19 +362,14 @@ fun NowPlayingScreen(
         }
     }
 
-    // Audio Output & Pipeline BottomSheet
     if (showAudioOutputSheet) {
-        AudioOutputSheet(
-            pipeline = pipeline,
-            onDismiss = { showAudioOutputSheet = false }
-        )
+        AudioOutputSheet(pipeline = pipeline, onDismiss = { showAudioOutputSheet = false })
     }
 
-    // Queue (Antrean) BottomSheet
     if (showQueueSheet) {
         ModalBottomSheet(
             onDismissRequest = { showQueueSheet = false },
-            containerColor = Color(0xFF111111),
+            containerColor = Color(0xFF111419),
             contentColor = Color.White
         ) {
             Column(
@@ -384,7 +388,7 @@ fun NowPlayingScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (isCurrent) Color(0xFF1E2B22) else Color.Transparent)
+                                .background(if (isCurrent) Color(0xFF13261B) else Color.Transparent)
                                 .clickable {
                                     onJumpToQueueIndex(idx)
                                     showQueueSheet = false
@@ -417,12 +421,11 @@ fun NowPlayingScreen(
         }
     }
 
-    // Add to Playlist Dialog
     if (showPlaylistDialog) {
         var newName by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showPlaylistDialog = false },
-            containerColor = Color(0xFF181818),
+            containerColor = Color(0xFF161920),
             title = { Text("Add to Playlist", color = Color.White) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -465,11 +468,10 @@ fun NowPlayingScreen(
         )
     }
 
-    // Song Info Dialog
     if (showSongInfoDialog) {
         AlertDialog(
             onDismissRequest = { showSongInfoDialog = false },
-            containerColor = Color(0xFF181818),
+            containerColor = Color(0xFF161920),
             title = { Text("Song Info", color = Color.White) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -487,12 +489,11 @@ fun NowPlayingScreen(
         )
     }
 
-    // Sleep Timer Dialog
     if (showSleepTimerDialog) {
         val presets = listOf(null to "Off", 15 to "15 menit", 30 to "30 menit", 45 to "45 menit", 60 to "60 menit")
         AlertDialog(
             onDismissRequest = { showSleepTimerDialog = false },
-            containerColor = Color(0xFF181818),
+            containerColor = Color(0xFF161920),
             title = { Text("Sleep Timer", color = Color.White) },
             text = {
                 Column {

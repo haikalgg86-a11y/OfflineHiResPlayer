@@ -2,7 +2,6 @@ package com.hiresplayer.app
 
 import android.content.ComponentName
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -41,11 +40,11 @@ import com.hiresplayer.core.library.LyricLine
 import com.hiresplayer.core.library.SettingsRepository
 import com.hiresplayer.core.model.Track
 import com.hiresplayer.feature.library.*
+import com.hiresplayer.feature.player.AudioOutputSheet
 import com.hiresplayer.feature.player.NowPlayingScreen
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.io.File
 
 private enum class MainTab { HOME, LIBRARY, SEARCH }
 
@@ -60,11 +59,11 @@ class MainActivity : ComponentActivity() {
     private var activeQueue by mutableStateOf<List<Track>>(emptyList())
     private var currentTrackIndex by mutableIntStateOf(-1)
     private var isPlaying by mutableStateOf(false)
-    private var positionMs by mutableLongStateOf(0L)
 
     private var selectedTab by mutableStateOf(MainTab.HOME)
     private var showNowPlaying by mutableStateOf(false)
     private var showSettings by mutableStateOf(false)
+    private var showQuickAudioOutput by mutableStateOf(false)
     private var detailHeader by mutableStateOf<String?>(null)
     private var detailTracks by mutableStateOf<List<Track>>(emptyList())
 
@@ -94,13 +93,8 @@ class MainActivity : ComponentActivity() {
                 val settings by SettingsRepository.settings.collectAsState()
                 val playlists by SettingsRepository.playlists.collectAsState()
                 val pipeline by AudioTelemetryHolder.pipelineInfo.collectAsState()
-
-                LaunchedEffect(isPlaying, mediaController) {
-                    while (isPlaying) {
-                        positionMs = mediaController?.currentPosition ?: positionMs
-                        delay(500L)
-                    }
-                }
+                val positionMs by AudioTelemetryHolder.positionMs.collectAsState()
+                val playbackError by AudioTelemetryHolder.playbackError.collectAsState()
 
                 if (!hasPermission) {
                     PermissionPromptScreen(onGrantClick = { checkAndRequestPermissions() })
@@ -122,6 +116,7 @@ class MainActivity : ComponentActivity() {
                             queue = activeQueue,
                             currentIndex = currentTrackIndex,
                             pipeline = pipeline,
+                            playbackError = playbackError,
                             lyrics = currentLyrics,
                             playlists = playlists,
                             sleepTimerMinutesLeft = sleepTimerMinutesLeft,
@@ -131,7 +126,7 @@ class MainActivity : ComponentActivity() {
                             onPlayPause = { togglePlayPause() },
                             onSeek = { targetMs ->
                                 mediaController?.seekTo(targetMs)
-                                positionMs = targetMs
+                                AudioTelemetryHolder.updatePosition(targetMs)
                             },
                             onNext = {
                                 val nextIdx = (currentTrackIndex + 1).coerceAtMost(activeQueue.lastIndex)
@@ -205,14 +200,19 @@ class MainActivity : ComponentActivity() {
                             bottomBar = {
                                 Column(modifier = Modifier.background(Color.Black)) {
                                     if (activeTrack != null) {
+                                        val prog = if (activeTrack.durationMs > 0) {
+                                            positionMs.toFloat() / activeTrack.durationMs.toFloat()
+                                        } else 0f
                                         MiniPlayerBar(
                                             track = activeTrack,
                                             isPlaying = isPlaying,
+                                            progressFraction = prog,
+                                            isUsbActive = pipeline.isUsbActive,
                                             onPlayPause = { togglePlayPause() },
                                             onClick = { showNowPlaying = true }
                                         )
                                     }
-                                    NavigationBar(containerColor = Color(0xFF0C0C0C)) {
+                                    NavigationBar(containerColor = Color(0xFF0B0D11)) {
                                         NavigationBarItem(
                                             selected = selectedTab == MainTab.HOME,
                                             onClick = { selectedTab = MainTab.HOME },
@@ -221,7 +221,7 @@ class MainActivity : ComponentActivity() {
                                             colors = NavigationBarItemDefaults.colors(
                                                 selectedIconColor = Color(0xFF4ADE80),
                                                 selectedTextColor = Color(0xFF4ADE80),
-                                                indicatorColor = Color(0xFF1A281F)
+                                                indicatorColor = Color(0xFF14281D)
                                             )
                                         )
                                         NavigationBarItem(
@@ -232,7 +232,7 @@ class MainActivity : ComponentActivity() {
                                             colors = NavigationBarItemDefaults.colors(
                                                 selectedIconColor = Color(0xFF4ADE80),
                                                 selectedTextColor = Color(0xFF4ADE80),
-                                                indicatorColor = Color(0xFF1A281F)
+                                                indicatorColor = Color(0xFF14281D)
                                             )
                                         )
                                         NavigationBarItem(
@@ -243,7 +243,7 @@ class MainActivity : ComponentActivity() {
                                             colors = NavigationBarItemDefaults.colors(
                                                 selectedIconColor = Color(0xFF4ADE80),
                                                 selectedTextColor = Color(0xFF4ADE80),
-                                                indicatorColor = Color(0xFF1A281F)
+                                                indicatorColor = Color(0xFF14281D)
                                             )
                                         )
                                     }
@@ -255,6 +255,8 @@ class MainActivity : ComponentActivity() {
                                     MainTab.HOME -> HomeScreen(
                                         tracks = allTracks,
                                         currentTrack = activeTrack,
+                                        pipeline = pipeline,
+                                        settings = settings,
                                         onTrackClick = { track ->
                                             val idx = allTracks.indexOf(track).coerceAtLeast(0)
                                             playFromQueue(allTracks, idx)
@@ -269,6 +271,7 @@ class MainActivity : ComponentActivity() {
                                             detailTracks = allTracks.filter { it.artist == artist }
                                         },
                                         onOpenSettings = { showSettings = true },
+                                        onOpenAudioOutput = { showQuickAudioOutput = true },
                                         onRescan = { loadLibrary() }
                                     )
                                     MainTab.LIBRARY -> LibraryScreen(
@@ -288,6 +291,10 @@ class MainActivity : ComponentActivity() {
                                             detailHeader = artist
                                             detailTracks = allTracks.filter { it.artist == artist }
                                         },
+                                        onFolderClick = { folder ->
+                                            detailHeader = "Folder: $folder"
+                                            detailTracks = allTracks.filter { it.folderName == folder }
+                                        },
                                         onPlaylistClick = { pl ->
                                             detailHeader = pl.name
                                             detailTracks = allTracks.filter { it.id in pl.trackIds }
@@ -305,6 +312,13 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             }
+                        }
+
+                        if (showQuickAudioOutput) {
+                            AudioOutputSheet(
+                                pipeline = pipeline,
+                                onDismiss = { showQuickAudioOutput = false }
+                            )
                         }
                     }
                 }
@@ -361,15 +375,25 @@ class MainActivity : ComponentActivity() {
         if (index !in queue.indices) return
 
         val mediaItems = queue.map { track ->
+            val extras = Bundle().apply {
+                putString("content_uri", track.contentUri.toString())
+                putString("file_path", track.filePath)
+            }
             MediaItem.Builder()
                 .setMediaId(track.id.toString())
-                .setUri(Uri.fromFile(File(track.filePath)))
+                .setUri(track.contentUri)
+                .setRequestMetadata(
+                    MediaItem.RequestMetadata.Builder()
+                        .setMediaUri(track.contentUri)
+                        .build()
+                )
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(track.title)
                         .setArtist(track.artist)
                         .setAlbumTitle(track.album)
                         .setArtworkUri(track.albumArtUri)
+                        .setExtras(extras)
                         .build()
                 )
                 .build()
@@ -377,7 +401,7 @@ class MainActivity : ComponentActivity() {
 
         activeQueue = queue
         currentTrackIndex = index
-        positionMs = 0L
+        AudioTelemetryHolder.updatePosition(0L)
         controller.setMediaItems(mediaItems, index, 0L)
         controller.prepare()
         controller.play()

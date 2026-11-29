@@ -49,7 +49,7 @@ fun SearchScreen(
                 Text(
                     text = "Search",
                     color = Color.White,
-                    fontSize = 26.sp,
+                    fontSize = 24.sp,
                     fontWeight = FontWeight.Bold
                 )
             },
