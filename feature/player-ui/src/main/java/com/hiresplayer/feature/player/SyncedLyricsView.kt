@@ -43,15 +43,13 @@ fun SyncedLyricsView(
     }
 
     LaunchedEffect(activeIndex) {
-        listState.animateScrollToItem(
-            index = (activeIndex - 2).coerceAtLeast(0)
-        )
+        listState.animateScrollToItem(index = (activeIndex - 2).coerceAtLeast(0))
     }
 
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 48.dp, horizontal = 8.dp),
+        contentPadding = PaddingValues(vertical = 40.dp, horizontal = 8.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         itemsIndexed(lyrics) { index, line ->

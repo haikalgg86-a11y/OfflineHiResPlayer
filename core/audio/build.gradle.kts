@@ -16,6 +16,7 @@ android {
 
 dependencies {
     implementation(project(":core:model"))
+    implementation(project(":core:library"))
     implementation(project(":core:decoder-native"))
     implementation(project(":core:usb-dac-native"))
     implementation(libs.media3.common)

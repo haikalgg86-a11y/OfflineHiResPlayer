@@ -16,7 +16,7 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         usbManager = UsbConnectionManager(this).apply { register() }
 
-        val player = HiResOfflinePlayer(Looper.getMainLooper(), usbManager)
+        val player = HiResOfflinePlayer(this, Looper.getMainLooper(), usbManager)
         mediaSession = MediaSession.Builder(this, player).build()
     }
 

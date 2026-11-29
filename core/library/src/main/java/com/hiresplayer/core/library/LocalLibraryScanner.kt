@@ -8,6 +8,7 @@ import android.provider.MediaStore
 import com.hiresplayer.core.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 
 class LocalLibraryScanner(private val context: Context) {
 
@@ -29,7 +30,8 @@ class LocalLibraryScanner(private val context: Context) {
             MediaStore.Audio.Media.ALBUM,
             MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DURATION,
-            MediaStore.Audio.Media.DATA
+            MediaStore.Audio.Media.DATA,
+            MediaStore.Audio.Media.SIZE
         )
 
         val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
@@ -45,6 +47,7 @@ class LocalLibraryScanner(private val context: Context) {
             val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
             val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
             val dataCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
+            val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
 
             while (cursor.moveToNext()) {
                 val path = cursor.getString(dataCol) ?: continue
@@ -53,6 +56,7 @@ class LocalLibraryScanner(private val context: Context) {
 
                 val id = cursor.getLong(idCol)
                 val albumId = cursor.getLong(albumIdCol)
+                val size = cursor.getLong(sizeCol).takeIf { it > 0 } ?: File(path).length()
 
                 tracks += Track(
                     id = id,
@@ -61,6 +65,7 @@ class LocalLibraryScanner(private val context: Context) {
                     album = cursor.getString(albumCol) ?: "Unknown Album",
                     durationMs = cursor.getLong(durationCol),
                     filePath = path,
+                    fileSizeBytes = size,
                     contentUri = ContentUris.withAppendedId(collection, id),
                     albumArtUri = ContentUris.withAppendedId(
                         Uri.parse("content://media/external/audio/albumart"),
